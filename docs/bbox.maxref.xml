@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="bbox" module="bbox" category="UI">
+
+	<digest>
+		Transparent bounding-box spatial event detector
+	</digest>
+
+	<description>
+		bbox reports when a cursor or an incoming coordinate enters or exits
+		a rectangular region. It accepts input from the mouse (UI mode) or
+		from a coordinate list on the inlet (data mode, for Jitter, OSC,
+		OpenCV, MediaPipe, and similar). An optional motion follower outputs
+		smoothed position, velocity, acceleration, angle, and moving state.
+	</description>
+
+	<metadatalist>
+		<metadata name="author">Lee Meredith</metadata>
+		<metadata name="tag">UI</metadata>
+		<metadata name="tag">User Interface</metadata>
+	</metadatalist>
+
+	<inletlist>
+		<inlet id="0" type="list">
+			<digest>Coordinates to test (list mode)</digest>
+			<description>A list of two numbers, x y, hit-tested against the region. Honored only when the object is in list mode (send 0 to inlet 1).</description>
+		</inlet>
+		<inlet id="1" type="int">
+			<digest>Input mode select</digest>
+			<description>1 selects mouse mode, 0 selects list mode. The unselected input source is ignored.</description>
+		</inlet>
+	</inletlist>
+
+	<outletlist>
+		<outlet id="0" type="int">
+			<digest>Enter/exit state</digest>
+			<description>1 when the tested point is inside the region, 0 when outside.</description>
+		</outlet>
+		<outlet id="1" type="list">
+			<digest>Last tested point</digest>
+			<description>The x y of the last tested point, in the selected coordinate space.</description>
+		</outlet>
+		<outlet id="2" type="list">
+			<digest>Follower data</digest>
+			<description>Tagged messages from the motion follower: pos, vel, accel, angle, and moving. Use route to separate them.</description>
+		</outlet>
+	</outletlist>
+
+	<attributelist>
+		<attribute name="coordspace" get="1" set="1" type="long" size="1">
+			<digest>Coordinate space</digest>
+			<description>Reference frame for the point reported on outlet 1: Local (origin at this box's top-left), Patcher (patcher canvas space), or Screen (absolute monitor pixels). Hit-testing is always local regardless of this setting.</description>
+		</attribute>
+		<attribute name="continuous" get="1" set="1" type="char" size="1">
+			<digest>Continuous output</digest>
+			<description>When off (edge mode), outlets fire only when the tracked point crosses the boundary. When on, outlets fire every frame while inside, streaming the live position. Use edge mode for triggers and gates; continuous for CV tracking and position-driven modulation.</description>
+		</attribute>
+		<attribute name="sendname" get="1" set="1" type="symbol" size="1">
+			<digest>Send name</digest>
+			<description>Name of a receive object to broadcast the inside/outside state to, in addition to outlet 0. Leave empty to disable.</description>
+		</attribute>
+		<attribute name="follow" get="1" set="1" type="long" size="1">
+			<digest>Follower mode</digest>
+			<description>Motion follower mode. Off disables the follower. Inside runs it only within the region, coasting to a stop on exit. Both runs it everywhere. Drives the tagged pos/vel/accel/angle/moving messages on outlet 2.</description>
+		</attribute>
+		<attribute name="catchup" get="1" set="1" type="float64" size="1">
+			<digest>Smoothing (0..1)</digest>
+			<description>Smoothing factor for the follower, 0 to 1. Lower values track more loosely and lag more; higher values snap to the target faster. Controls how velocity, acceleration, and angle respond.</description>
+		</attribute>
+		<attribute name="threshold" get="1" set="1" type="float64" size="1">
+			<digest>Movement threshold</digest>
+			<description>Movement magnitude below which the follower is considered stopped. Raise it to ignore small jitter; lower it for finer motion sensitivity.</description>
+		</attribute>
+		<attribute name="movingframes" get="1" set="1" type="long" size="1">
+			<digest>Frames before moving</digest>
+			<description>Number of consecutive frames of motion required before the follower flips to moving. Higher values debounce brief twitches.</description>
+		</attribute>
+		<attribute name="stoppedframes" get="1" set="1" type="long" size="1">
+			<digest>Frames before stopped</digest>
+			<description>Number of consecutive still frames required before the follower flips to stopped. Higher values hold the moving state through brief pauses.</description>
+		</attribute>
+	</attributelist>
+
+	<seealsolist>
+		<seealso name="panel"/>
+		<seealso name="mousestate"/>
+		<seealso name="pictslider"/>
+		<seealso name="route"/>
+	</seealsolist>
+
+</c74object>

@@ -1,0 +1,13 @@
+build/
+externals/
+*.mxo
+*.mxe
+*.mxe64
+.DS_Store
+._*
+*.xcodeproj/
+DerivedData/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile

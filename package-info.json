@@ -1,0 +1,8 @@
+{
+    "name": "bbox",
+    "version": "1.0.0",
+    "author": "leemeredith",
+    "description": "Bounding box spatial event detector",
+    "max-version": "9.0",
+    "platform": "all"
+}
