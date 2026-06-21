@@ -1,7 +1,10 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 JD Clemon Lee Meredith
+ */
+
 /**
  * bbox.c — Bounding Box UI External for Max
- * v1.3
- *
  * A spatial event detector. Accepts coordinates from two sources:
  *
  *   1. Mouse (UI) — automatic, driven by Max mouse events
@@ -47,7 +50,7 @@
  *   continuous  (onoff, default 0)  — output every frame while inside,
  *                                     not just on enter/exit transitions
  *
- * Build against: Max SDK 8.x (jbox / t_jgraphics API)
+ * Build against: max-sdk-base (jbox / t_jgraphics API), Max 9
  * Cross-platform: macOS (Intel/Silicon) and Windows
  */
 
@@ -59,7 +62,16 @@
 #include "xeno_follower.h"
 
 #define BBOX_CLOCK_INTERVAL_MS 16
-#define BBOX_SETTLE_EPSILON 0.0 //when set to a number, it breaks when leaving the box of coasting down
+/* Settling distance threshold for the post-exit ramp-down gate.
+ * MUST be 0.0. The emission gate is (still_drifting OR still_moving).
+ * Any positive epsilon flips still_drifting to false while residual
+ * velocity remains, and because the two thresholds don't cross zero
+ * together, the gate can close mid-coast — freezing the follower in
+ * place instead of letting it ease to rest. With 0.0 the drift test
+ * only clears on exact convergence (which float math never quite
+ * reaches mid-coast), so velocity decay drives the stop and the
+ * motion coasts smoothly to zero. */
+#define BBOX_SETTLE_EPSILON 0.0
 /* #define BBOX_DEBUG */
 
 /* =========================================================
@@ -175,8 +187,8 @@ typedef struct _bbox_state {
     t_object    *last_view;
     t_clock     *mouse_clock;
     t_clock     *follower_clock;   /* fires every 16ms when follow != off */
-    char        ramp_active;       /* Phase 4 will use this for the exit tail.
-                                    * Phase 3 just initializes it to 0. */
+    char        ramp_active;       /* set on exit transition; drives the
+                                    * INSIDE-mode ramp-down tail. */
     void        *proxy_inlet;
     long        proxy_inletnum;
 } t_bbox_state;
@@ -596,11 +608,14 @@ void bbox_tick(t_bbox *x)
         jbox_get_rect_for_view((t_object *)x, view, &obj_rect);
         jpatcher_get_rect(patcher, &patcher_rect);
 
-        /* Patcher-space point: global mouse minus the patcher window
-         * origin. This is the same intermediate the local conversion
-         * below uses, named explicitly so the display switch can read it. */
-        double patcher_x = (double)mouse_x - patcher_rect.x;
-        double patcher_y = (double)mouse_y - patcher_rect.y;
+        /* Convert the global screen mouse point into patcher CANVAS
+         * space. This is zoom-aware: at any zoom level the returned
+         * point is in the same coordinate system as obj_rect (which
+         * jbox_get_rect_for_view already reports in canvas space).
+         * The old manual subtraction of patcher_rect.x/y assumed 1:1
+         * screen-to-canvas scaling and broke at non-100% zoom. */
+        double patcher_x, patcher_y;
+        patcherview_screen_to_canvas(view, mouse_x, mouse_y, &patcher_x, &patcher_y);
 
         local_x = patcher_x - obj_rect.x;
         local_y = patcher_y - obj_rect.y;
@@ -778,9 +793,23 @@ void bbox_hittest(t_bbox *x, t_object *view, double px, double py,
                   double out_x, double out_y)
 {
     if (!x->state.is_ready) return;
-    
+
+    /* Resolve a usable view. Callers may pass NULL (list mode) or run
+     * before any mouse event has cached one. Acquire the patcherview
+     * directly so hit-testing always has a real rect to measure
+     * against — this is what lets us drop the unreliable
+     * jbox_get_patching_rect fallback below. */
     t_object *active_view = view ? view : x->state.last_view;
-    
+    if (!active_view) {
+        t_object *patcher = object_attr_getobj((t_object *)x, gensym("patcher"));
+        if (patcher) {
+            t_object *pv = jpatcher_get_firstview(patcher);
+            if (pv) {
+                active_view = pv;
+                x->state.last_view = pv;
+            }
+        }
+    }
     /*
      * Convert input point to local space.
      * After this, (cx, cy) is relative to this object's top-left corner.
@@ -798,17 +827,12 @@ void bbox_hittest(t_bbox *x, t_object *view, double px, double py,
      */
     double rw, rh;
     
-    if (active_view) {
-        t_rect obj_rect;
-        jbox_get_rect_for_view((t_object *)x, active_view, &obj_rect);
-        rw = obj_rect.width;
-        rh = obj_rect.height;
-    } else {
-        t_rect pr;
-        jbox_get_patching_rect((t_object *)&x->box, &pr);
-        rw = pr.width;
-        rh = pr.height;
-    }
+    if (!active_view) return;   /* no view available — cannot hit-test safely */
+
+    t_rect obj_rect;
+    jbox_get_rect_for_view((t_object *)x, active_view, &obj_rect);
+    rw = obj_rect.width;
+    rh = obj_rect.height;
     
     /* Point-in-rect: local origin is always (0, 0) */
     char now_inside = (cx >= 0.0 && cx < rw &&
@@ -1102,26 +1126,11 @@ void bbox_output_follower(t_bbox *x, char moving_transitioned)
         double clamped_x = f->pos_x;
         double clamped_y = f->pos_y;
         t_rect rect;
-        const char *rect_src;
 
         if (x->state.last_view) {
             jbox_get_rect_for_view((t_object *)x, x->state.last_view, &rect);
-            rect_src = "view";
         } else {
             jbox_get_patching_rect((t_object *)&x->box, &rect);
-            rect_src = "patching";
-        }
-
-        /* One-shot diagnostic — remove once clamp behavior is verified.
-         * Logs every ~1s (60 ticks @ 16ms) to avoid drowning the Max window. */
-        {
-            #ifdef BBOX_DEBUG
-            static long tick_count = 0;
-            if ((tick_count++ % 60) == 0) {
-                post("bbox: clamp rect (src=%s) w=%.2f h=%.2f  raw pos=%.2f %.2f",
-                     rect_src, rect.width, rect.height, f->pos_x, f->pos_y);
-            }
-            #endif
         }
 
         /* In BOTH mode the follower tracks the full plane, so report
@@ -1274,8 +1283,8 @@ reschedule:
 
 /* =========================================================
    FOLLOW ATTRIBUTE SETTER
-   In Phase 2 this just clamps and stores the value.
-   Phase 3 will add clock start/stop logic.
+   Clamps the mode to valid range, stores it, and starts or
+   stops the follower clock on OFF <-> active transitions.
    ========================================================= */
 
 t_max_err bbox_follow_set(t_bbox *x, void *attr, long argc, t_atom *argv)

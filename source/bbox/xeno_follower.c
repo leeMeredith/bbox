@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 JD Clemon Lee Meredith
+ */
+
 #include "xeno_follower.h"
 #include <math.h>
 
@@ -19,32 +24,6 @@ void xeno_follower_init(t_xeno_follower *f)
     f->stopped_frames = 0;
     f->moving         = 0;
     f->last_moving    = 0;
-}
-
-void xeno_follower_freeze(t_xeno_follower *f)
-{
-    /*
-     * Collapse all temporal state so the follower becomes
-     * completely motionless immediately.
-     */
-
-    f->prev_x = f->pos_x;
-    f->prev_y = f->pos_y;
-
-    f->vel_x = 0.0;
-    f->vel_y = 0.0;
-
-    f->prev_vel_x = 0.0;
-    f->prev_vel_y = 0.0;
-
-    f->accel_x = 0.0;
-    f->accel_y = 0.0;
-
-    f->moving_frames  = 0;
-    f->stopped_frames = 0;
-
-    f->moving      = 0;
-    f->last_moving = 0;
 }
 
 char xeno_follower_update(t_xeno_follower *f, double tx, double ty)
